@@ -1,87 +1,99 @@
 # House Price Prediction — Ames Housing Dataset
 
-Advanced regression pipeline using feature engineering, sklearn Pipelines, XGBoost, and SHAP interpretability on the Ames Iowa housing dataset.
+Regression project on the [Ames, Iowa housing dataset](https://www.kaggle.com/c/house-prices-advanced-regression-techniques) (1,460 training homes, 79 features). The goal is to predict `SalePrice` using proper preprocessing, cross-validation, and model comparison—not just fitting a tree on a handful of columns.
 
-## Results
+## Problem setup
 
-| Model | CV RMSE (log-scale) | Notes |
-|-------|---------------------|-------|
-| Ridge (baseline) | 0.114 ± 0.008 | Regularised linear baseline |
-| Lasso | **0.114 ± 0.007** | Best CV score among default models |
-| Random Forest | 0.136 ± 0.007 | 300 trees |
-| Gradient Boosting | 0.124 ± 0.007 | Sklearn GBM |
-| XGBoost | 0.123 ± 0.006 | Default hyperparameters |
-| **XGBoost (tuned)** | **0.118** | GridSearchCV; saved as `best_model.pkl` |
+House prices are **right-skewed**, so I model `log1p(SalePrice)` and report error on the log scale (comparable to **RMSLE**, the Kaggle metric). That keeps large expensive homes from dominating the loss.
 
-CV RMSE is computed on `log1p(SalePrice)`, equivalent to RMSLE used in the [Kaggle competition](https://www.kaggle.com/c/house-prices-advanced-regression-techniques). Lower is better.
+Before modelling, I:
 
-Reproduce metrics: `python -m src.train` → see `reports/cv_results.csv`.
+- Removed two known outliers (`GrLivArea > 4000` and `SalePrice < 200000`)
+- Engineered features such as `TotalSF`, `HouseAge`, `RemodAge`, and `TotalBath`
+- Treated missing values in columns like `PoolQC` and `Alley` as **“feature absent”** (`None`), not random missing data
 
-## Key Techniques
+All of this lives in `src/feature_engineering.py` so training and inference stay aligned.
 
-The project uses all usable Ames features (numeric + categorical + engineered) inside a single sklearn `Pipeline` with `ColumnTransformer`, so imputation, scaling, and one-hot encoding are fit only on training folds during 5-fold cross-validation—preventing leakage into validation folds. Five models are compared with systematic `GridSearchCV` tuning on XGBoost; SHAP analysis explains predictions from the saved tree model.
+## Results (5-fold CV, log-scale RMSE)
 
-## Project Structure
+| Model | CV RMSE | Std |
+|-------|---------|-----|
+| Ridge | 0.114 | 0.008 |
+| **Lasso** | **0.114** | **0.007** |
+| Random Forest | 0.136 | 0.007 |
+| Gradient Boosting | 0.124 | 0.007 |
+| XGBoost | 0.123 | 0.006 |
+| XGBoost (tuned) | 0.118 | — |
+
+Lower is better. On this pipeline, **Lasso** edged the tree models; tuned **XGBoost** is still saved for SHAP and submission generation. Re-run `python -m src.train` to refresh `reports/cv_results.csv`.
+
+## What I actually built
+
+**Preprocessing (`src/preprocessing.py`)** — sklearn `Pipeline` + `ColumnTransformer`: median imputation + scaling for numerics, mode imputation + one-hot for categoricals. Wrapping this in the pipeline matters: during CV, imputers and scalers are fit **only on the training fold**, which avoids leakage from the validation set.
+
+**Training (`src/train.py`)** — Compare Ridge, Lasso, Random Forest, Gradient Boosting, and XGBoost with 5-fold CV, then `GridSearchCV` on XGBoost (`model__*` hyperparameters because the estimator sits inside the pipeline).
+
+**Interpretability** — SHAP summary plots on the tuned tree model (`reports/figures/shap_*.png`) to see which features push price up or down.
+
+**Inference (`src/predict.py`)** — Predict on test data, apply `expm1` to return dollars, write `submissions/submission_xgb_tuned.csv`.
+
+## Project layout
 
 ```
 House-Price-Prediction/
 ├── data/
-│   ├── raw/                 # train.csv, test.csv
-│   └── processed/           # generated (gitignored)
+│   ├── raw/              # train.csv, test.csv
+│   └── processed/        # generated locally (gitignored)
 ├── notebooks/
 │   ├── 01_EDA.ipynb
 │   ├── 02_feature_engineering.ipynb
 │   ├── 03_model_training.ipynb
 │   └── 04_interpretability.ipynb
 ├── src/
-│   ├── preprocessing.py     # build_pipeline()
+│   ├── preprocessing.py
 │   ├── feature_engineering.py
 │   ├── train.py
 │   └── predict.py
-├── models/                  # best_model.pkl (gitignored)
 ├── reports/
-│   ├── figures/             # EDA, learning curve, SHAP plots
-│   └── cv_results.csv
+│   ├── cv_results.csv
+│   └── figures/
 ├── submissions/
-├── scripts/                 # figure generators
-├── requirements.txt
-└── docs/
-    ├── UPGRADE_PLAN.md
-    └── IMPLEMENTATION_PLAN.md
+├── scripts/              # helpers to regenerate plots
+├── models/               # best_model.pkl (gitignored)
+└── requirements.txt
 ```
 
-## How to Run
+## Setup and run
 
 ```bash
 pip install -r requirements.txt
 
-# Exploratory analysis (or: python scripts/generate_eda_figures.py)
-jupyter notebook notebooks/01_EDA.ipynb
-
-# Feature engineering notebook → writes data/processed/
-jupyter notebook notebooks/02_feature_engineering.ipynb
-
-# Train, tune, save model + learning curve
+# Train + tune + save model and learning curve
 python -m src.train
 
-# SHAP plots (or notebook 04)
+# Optional: regenerate EDA / SHAP figures
+python scripts/generate_eda_figures.py
 python scripts/generate_shap_figures.py
 
-# Kaggle submission
+# Kaggle-style submission
 python -m src.predict
 ```
 
-## Key Findings
+Notebooks under `notebooks/` walk through EDA, feature engineering, training, and SHAP step by step.
 
-- **OverallQual** has the highest correlation with SalePrice (~0.79); living area (**GrLivArea**, ~0.71) is second.
-- Two **GrLivArea** outliers (large homes, low price) are removed per Dean De Cock’s recommendation before training.
-- **SHAP** on tuned XGBoost highlights **OverallQual** and **TotalSF** as top drivers; higher **HouseAge** reduces predicted price.
+## EDA takeaways
 
-## What I Learned
+- **OverallQual** correlates most strongly with price (~0.79); **GrLivArea** is next (~0.71).
+- **Neighborhood** separates price distributions clearly—location is a major driver.
+- Log-transforming the target makes the distribution much easier to model.
 
-Building preprocessing inside a `Pipeline` rather than fitting transformers on the full dataset was the most important design decision—it keeps imputation and scaling statistics inside each CV fold. Log-transforming the target aligned evaluation with RMSLE and stabilised tree/linear training. Separating feature engineering into `src/feature_engineering.py` kept notebooks, training, and inference consistent.
+## Requirements
 
-## Documentation
+- Python 3.10+
+- See `requirements.txt` (pandas, scikit-learn, xgboost, shap, matplotlib, seaborn, jupyter, joblib)
 
-- [UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md) — original upgrade specification
-- [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — step-by-step implementation guide with consistency checks
+## What I’d do next
+
+- Try stacking or blending instead of picking a single winner from the CV table
+- Add target encoding or more domain features (e.g. quality × size interactions)
+- Report hold-out RMSLE in dollars after `expm1`, not only log-scale RMSE
