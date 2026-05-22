@@ -1,58 +1,87 @@
-# Basic Machine Learning Model with DecisionTreeRegressor and RandomForestRegressor
-This project demonstrates a simple implementation of a **Decision Tree Regressor** and a **Random Forest Regressor** using Python's `sklearn` library. The goal is to train these models to predict a target variable (`SalePrice`) based on several features of a dataset.
+# House Price Prediction — Ames Housing Dataset
 
-## Dataset
-The project uses two datasets:
-- **train.csv**: The training dataset.
-- **test.csv**: The testing dataset.
+Advanced regression pipeline using feature engineering, sklearn Pipelines, XGBoost, and SHAP interpretability on the Ames Iowa housing dataset.
 
-The datasets contain the following columns:
-- **LotArea**: Lot size in square feet.
-- **YearBuilt**: The year the house was built.
-- **1stFlrSF**: First-floor square footage.
-- **2ndFlrSF**: Second-floor square footage.
-- **FullBath**: Number of full bathrooms.
-- **BedroomAbvGr**: Number of bedrooms above ground.
-- **TotRmsAbvGrd**: Total number of rooms above ground.
-- **SalePrice**: The price at which the house was sold (target variable).
+## Results
 
-## Models Implemented
-### 1. Decision Tree Regressor
-The **Decision Tree Regressor** is a simple, interpretable machine learning model that can be used for regression tasks. It works by recursively splitting the data into subsets based on feature values to minimize prediction error.
+| Model | CV RMSE (log-scale) | Notes |
+|-------|---------------------|-------|
+| Ridge (baseline) | 0.114 ± 0.008 | Regularised linear baseline |
+| Lasso | **0.114 ± 0.007** | Best CV score among default models |
+| Random Forest | 0.136 ± 0.007 | 300 trees |
+| Gradient Boosting | 0.124 ± 0.007 | Sklearn GBM |
+| XGBoost | 0.123 ± 0.006 | Default hyperparameters |
+| **XGBoost (tuned)** | **0.118** | GridSearchCV; saved as `best_model.pkl` |
 
-#### a. Decision Tree Regressor without `max_leaf_nodes`
-This model builds a full decision tree without restricting the number of leaf nodes.
+CV RMSE is computed on `log1p(SalePrice)`, equivalent to RMSLE used in the [Kaggle competition](https://www.kaggle.com/c/house-prices-advanced-regression-techniques). Lower is better.
 
-#### b. Decision Tree Regressor with `max_leaf_nodes`
-The `max_leaf_nodes` parameter controls the maximum number of leaf nodes in the decision tree. Limiting the number of leaf nodes helps to prevent overfitting by restricting the model's complexity.
+Reproduce metrics: `python -m src.train` → see `reports/cv_results.csv`.
 
-- **Benefits of using max_leaf_nodes**:
-  - Reduces overfitting by simplifying the model.
-  - Faster training and prediction times for larger datasets.
+## Key Techniques
 
----
-### 2. Random Forest Regressor
-The **Random Forest Regressor** is an ensemble method that builds multiple decision trees and combines their outputs for improved prediction accuracy. Each tree in the forest is trained on a random subset of the data (bootstrapping) and considers a random subset of features at each split.
+The project uses all usable Ames features (numeric + categorical + engineered) inside a single sklearn `Pipeline` with `ColumnTransformer`, so imputation, scaling, and one-hot encoding are fit only on training folds during 5-fold cross-validation—preventing leakage into validation folds. Five models are compared with systematic `GridSearchCV` tuning on XGBoost; SHAP analysis explains predictions from the saved tree model.
 
-- **Key Advantages of Random Forest**:
-  - **Reduces overfitting**: By averaging the predictions of multiple trees.
-  - **Handles feature randomness**: Considers only a subset of features, making the model robust to irrelevant features.
-  - **Improved accuracy**: Typically achieves better performance than a single decision tree.
+## Project Structure
 
----
+```
+House-Price-Prediction/
+├── data/
+│   ├── raw/                 # train.csv, test.csv
+│   └── processed/           # generated (gitignored)
+├── notebooks/
+│   ├── 01_EDA.ipynb
+│   ├── 02_feature_engineering.ipynb
+│   ├── 03_model_training.ipynb
+│   └── 04_interpretability.ipynb
+├── src/
+│   ├── preprocessing.py     # build_pipeline()
+│   ├── feature_engineering.py
+│   ├── train.py
+│   └── predict.py
+├── models/                  # best_model.pkl (gitignored)
+├── reports/
+│   ├── figures/             # EDA, learning curve, SHAP plots
+│   └── cv_results.csv
+├── submissions/
+├── scripts/                 # figure generators
+├── requirements.txt
+└── docs/
+    ├── UPGRADE_PLAN.md
+    └── IMPLEMENTATION_PLAN.md
+```
 
-## Output
-The script will output:
-1. The first five rows of the target variable (`SalePrice`) and features.
-2. A summary description of the feature data.
-3. Predictions for the first five rows of the dataset using the following models:
-   - Decision Tree Regressor without `max_leaf_nodes`
-   - Decision Tree Regressor with `max_leaf_nodes`
-   - Random Forest Regressor
+## How to Run
 
----
+```bash
+pip install -r requirements.txt
 
-## Conclusion
-This project demonstrates the usage of **DecisionTreeRegressor** (with and without `max_leaf_nodes`) and **RandomForestRegressor** to predict the `SalePrice` column of a housing dataset. By controlling parameters like `max_leaf_nodes` in the Decision Tree and using an ensemble approach with Random Forest, we can achieve better model performance and reduce overfitting.
+# Exploratory analysis (or: python scripts/generate_eda_figures.py)
+jupyter notebook notebooks/01_EDA.ipynb
 
----
+# Feature engineering notebook → writes data/processed/
+jupyter notebook notebooks/02_feature_engineering.ipynb
+
+# Train, tune, save model + learning curve
+python -m src.train
+
+# SHAP plots (or notebook 04)
+python scripts/generate_shap_figures.py
+
+# Kaggle submission
+python -m src.predict
+```
+
+## Key Findings
+
+- **OverallQual** has the highest correlation with SalePrice (~0.79); living area (**GrLivArea**, ~0.71) is second.
+- Two **GrLivArea** outliers (large homes, low price) are removed per Dean De Cock’s recommendation before training.
+- **SHAP** on tuned XGBoost highlights **OverallQual** and **TotalSF** as top drivers; higher **HouseAge** reduces predicted price.
+
+## What I Learned
+
+Building preprocessing inside a `Pipeline` rather than fitting transformers on the full dataset was the most important design decision—it keeps imputation and scaling statistics inside each CV fold. Log-transforming the target aligned evaluation with RMSLE and stabilised tree/linear training. Separating feature engineering into `src/feature_engineering.py` kept notebooks, training, and inference consistent.
+
+## Documentation
+
+- [UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md) — original upgrade specification
+- [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — step-by-step implementation guide with consistency checks
