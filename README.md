@@ -14,26 +14,57 @@ Before modelling, I:
 
 All of this lives in `src/feature_engineering.py` so training and inference stay aligned.
 
-## Results (5-fold CV, log-scale RMSE)
+## Results summary (5-fold CV, log-scale RMSE)
+
+### 1) Baseline engineered pipeline (`reports/cv_results.csv`)
 
 | Model | CV RMSE | Std |
 |-------|---------|-----|
-| Ridge | 0.114 | 0.008 |
-| **Lasso** | **0.114** | **0.007** |
-| Random Forest | 0.136 | 0.007 |
-| Gradient Boosting | 0.124 | 0.007 |
-| XGBoost | 0.123 | 0.006 |
-| XGBoost (tuned) | 0.118 | — |
+| Ridge | 0.1143 | 0.0083 |
+| **Lasso** | **0.1135** | **0.0073** |
+| Random Forest | 0.1360 | 0.0067 |
+| Gradient Boosting | 0.1236 | 0.0074 |
+| XGBoost | 0.1226 | 0.0058 |
+| XGBoost (tuned) | 0.1177 | — |
 
-Lower is better. On this pipeline, **Lasso** edged the tree models; tuned **XGBoost** is still saved for SHAP and submission generation. Re-run `python -m src.train` to refresh `reports/cv_results.csv`.
+### 2) Cleaned-data pipeline (`reports/cv_results_cleaned.csv`)
+
+| Model | CV RMSE | Std |
+|-------|---------|-----|
+| Ridge | 0.1154 | 0.0075 |
+| **Lasso** | **0.1141** | **0.0073** |
+| Random Forest | 0.1356 | 0.0065 |
+| Gradient Boosting | 0.1234 | 0.0067 |
+| XGBoost | 0.1223 | 0.0051 |
+| XGBoost (tuned) | 0.1175 | — |
+
+### 3) SHAP-threshold feature selection sweep (`reports/cv_results_shap_threshold_sweep.csv`)
+
+Thresholds tested: `0.001`, `0.005`, `0.01`, `0.015`, `0.02` (using cleaned data).
+
+- First threshold where **XGBoost** beats **Lasso**: `0.015`
+  - Lasso: `0.1462`
+  - XGBoost: `0.1454`
+- First threshold where **tuned XGBoost** beats **Lasso**: `0.010`
+  - Lasso: `0.1232`
+  - XGBoost (tuned): `0.1197`
+
+Plot of all model curves:
+- `reports/figures/model_rmse_vs_shap_threshold.png`
+
+Lower is better.
 
 ## What I actually built
 
 **Preprocessing (`src/preprocessing.py`)** — sklearn `Pipeline` + `ColumnTransformer`: median imputation + scaling for numerics, mode imputation + one-hot for categoricals. Wrapping this in the pipeline matters: during CV, imputers and scalers are fit **only on the training fold**, which avoids leakage from the validation set.
 
-**Training (`src/train.py`)** — Compare Ridge, Lasso, Random Forest, Gradient Boosting, and XGBoost with 5-fold CV, then `GridSearchCV` on XGBoost (`model__*` hyperparameters because the estimator sits inside the pipeline).
+**Training (`src/train.py`)** — Compare Ridge, Lasso, Random Forest, Gradient Boosting, and XGBoost with 5-fold CV, then `GridSearchCV` on XGBoost (`model__*` hyperparameters because the estimator sits inside the pipeline). Supports `--cleaned`.
 
-**Interpretability** — SHAP summary plots on the tuned tree model (`reports/figures/shap_*.png`) to see which features push price up or down.
+**Interpretability** — SHAP summary plots on the tuned tree model (`reports/figures/shap_*.png`) plus cleaned variants (`reports/figures/shap_*_cleaned.png`).
+
+**SHAP feature-selection experiments** — Threshold sweep scripts to test whether filtering low-SHAP features changes model rankings:
+- `scripts/run_shap_filtered_experiment.py`
+- `scripts/run_shap_threshold_sweep.py`
 
 **Inference (`src/predict.py`)** — Predict on test data, apply `expm1` to return dollars, write `submissions/submission_xgb_tuned.csv`.
 
@@ -56,6 +87,10 @@ House-Price-Prediction/
 │   └── predict.py
 ├── reports/
 │   ├── cv_results.csv
+│   ├── cv_results_cleaned.csv
+│   ├── cv_results_shap_threshold_sweep.csv
+│   ├── shap_feature_importance_cleaned.csv
+│   ├── shap_threshold_crossover_summary.csv
 │   └── figures/
 ├── submissions/
 ├── scripts/              # helpers to regenerate plots
@@ -68,12 +103,20 @@ House-Price-Prediction/
 ```bash
 pip install -r requirements.txt
 
-# Train + tune + save model and learning curve
+# Train + tune + save model and learning curve (baseline)
 python -m src.train
 
-# Optional: regenerate EDA / SHAP figures
+# Train cleaned-data variant
+python -m src.train --cleaned
+
+# Regenerate EDA / SHAP figures
 python scripts/generate_eda_figures.py
 python scripts/generate_shap_figures.py
+python scripts/generate_shap_figures.py --cleaned
+
+# SHAP-threshold experiments
+python scripts/run_shap_filtered_experiment.py
+python scripts/run_shap_threshold_sweep.py
 
 # Kaggle-style submission
 python -m src.predict
@@ -92,8 +135,8 @@ Notebooks under `notebooks/` walk through EDA, feature engineering, training, an
 - Python 3.10+
 - See `requirements.txt` (pandas, scikit-learn, xgboost, shap, matplotlib, seaborn, jupyter, joblib)
 
-## What I’d do next
+## Notes from latest experiments
 
-- Try stacking or blending instead of picking a single winner from the CV table
-- Add target encoding or more domain features (e.g. quality × size interactions)
-- Report hold-out RMSLE in dollars after `expm1`, not only log-scale RMSE
+- Cleaning alone gave small gains to tree models, but did not make untuned XGBoost the global winner.
+- SHAP-threshold filtering can make XGBoost outperform Lasso at stricter thresholds, but aggressive filtering also raises RMSE for all models.
+- Around threshold `0.01` is a practical compromise for tuned XGBoost vs feature count in this project.

@@ -1,5 +1,6 @@
 """Generate SHAP interpretability figures."""
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -15,8 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 FIGURES = ROOT / "reports" / "figures"
 FIGURES.mkdir(parents=True, exist_ok=True)
 
-X_train, _ = prepare_train_data(str(ROOT / "data/raw/train.csv"))
-pipeline = joblib.load(ROOT / "models/best_model.pkl")
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--cleaned",
+    action="store_true",
+    help="Use cleaned dataset variant and cleaned trained model.",
+)
+args = parser.parse_args()
+
+X_train, _ = prepare_train_data(
+    str(ROOT / "data/raw/train.csv"),
+    cleaned=args.cleaned,
+)
+model_file = "best_model_cleaned.pkl" if args.cleaned else "best_model.pkl"
+pipeline = joblib.load(ROOT / "models" / model_file)
 
 preprocessor = pipeline.named_steps["preprocessor"]
 model = pipeline.named_steps["model"]
@@ -36,7 +49,8 @@ shap.summary_plot(
     show=False,
 )
 plt.tight_layout()
-plt.savefig(FIGURES / "shap_bar.png", dpi=150, bbox_inches="tight")
+bar_name = "shap_bar_cleaned.png" if args.cleaned else "shap_bar.png"
+plt.savefig(FIGURES / bar_name, dpi=150, bbox_inches="tight")
 plt.close()
 
 plt.figure()
@@ -48,7 +62,8 @@ shap.summary_plot(
     show=False,
 )
 plt.tight_layout()
-plt.savefig(FIGURES / "shap_beeswarm.png", dpi=150, bbox_inches="tight")
+beeswarm_name = "shap_beeswarm_cleaned.png" if args.cleaned else "shap_beeswarm.png"
+plt.savefig(FIGURES / beeswarm_name, dpi=150, bbox_inches="tight")
 plt.close()
 
 print("SHAP figures saved to", FIGURES)

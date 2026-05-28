@@ -1,5 +1,6 @@
 """Train and evaluate models with 5-fold CV; tune XGBoost; save best model."""
 
+import argparse
 from pathlib import Path
 
 import joblib
@@ -136,23 +137,38 @@ def plot_learning_curve(pipeline, X, y, save_path):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--cleaned",
+        action="store_true",
+        help="Run training on cleaned dataset variant.",
+    )
+    args = parser.parse_args()
+
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
-    X, y = prepare_train_data(str(ROOT / "data" / "raw" / "train.csv"))
-    X.to_csv(PROCESSED_DIR / "X_train.csv", index=False)
-    y.to_frame("SalePrice_log").to_csv(PROCESSED_DIR / "y_train.csv", index=False)
+    variant = "cleaned" if args.cleaned else "baseline"
+    X, y = prepare_train_data(
+        str(ROOT / "data" / "raw" / "train.csv"),
+        cleaned=args.cleaned,
+    )
+    x_name = "X_train_cleaned.csv" if args.cleaned else "X_train.csv"
+    y_name = "y_train_cleaned.csv" if args.cleaned else "y_train.csv"
+    X.to_csv(PROCESSED_DIR / x_name, index=False)
+    y.to_frame("SalePrice_log").to_csv(PROCESSED_DIR / y_name, index=False)
 
-    print("Cross-validating models...")
+    print(f"Cross-validating models ({variant})...")
     results_df = cross_validate_models(X, y)
     print_results_table(results_df)
 
-    print("\nHyperparameter tuning for XGBoost...")
+    print(f"\nHyperparameter tuning for XGBoost ({variant})...")
     grid_search = tune_xgboost(X, y)
     best_pipeline = grid_search.best_estimator_
 
-    model_path = MODELS_DIR / "best_model.pkl"
+    model_name = "best_model_cleaned.pkl" if args.cleaned else "best_model.pkl"
+    model_path = MODELS_DIR / model_name
     joblib.dump(best_pipeline, model_path)
     print(f"Model saved to {model_path}")
 
@@ -160,10 +176,14 @@ def main():
         best_pipeline,
         X,
         y,
-        FIGURES_DIR / "learning_curve.png",
+        FIGURES_DIR / (
+            "learning_curve_cleaned.png" if args.cleaned else "learning_curve.png"
+        ),
     )
 
-    results_path = ROOT / "reports" / "cv_results.csv"
+    results_path = ROOT / "reports" / (
+        "cv_results_cleaned.csv" if args.cleaned else "cv_results.csv"
+    )
     tuned_rmse = -grid_search.best_score_
     tuned_row = pd.DataFrame(
         [
